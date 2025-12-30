@@ -145,21 +145,17 @@ void *handle_client(void *arg) {
                 char *fallback = "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nNot Found";
                 write(new_socket, fallback, strlen(fallback));
             } else {
-                // Inside handle_client, where you build the headers
-                const char *content_type = get_mime_type(file_path);
-
                 snprintf(header_buffer, sizeof(header_buffer),
                          "HTTP/1.1 404 Not Found\r\n"
-                         "Content-Type: %s\r\n"
+                         "Content-Type: text/html\r\n"
                          "Content-Length: %ld\r\n"
                          "\r\n",
-                         content_type, file_size);
+                         file_size);
                 write(new_socket, header_buffer, strlen(header_buffer));
                 write(new_socket, file_contents, file_size);
                 free(file_contents);
             }
         } else {
-            // Inside handle_client, where you build the headers
             const char *content_type = get_mime_type(file_path);
 
             snprintf(header_buffer, sizeof(header_buffer),
