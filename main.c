@@ -101,6 +101,28 @@ void *handle_client(void *arg) {
     char *uri = strtok(NULL, " ");
 
     if (method && uri) {
+        // 1. Look for the '?' character
+        char *query_string = strchr(uri, '?');
+
+        if (query_string != NULL) {
+            // Split the string!
+            // Replace '?' with '\0'. Now 'uri' ends right before the parameters.
+            *query_string = '\0';
+
+            // Move the pointer forward by one to point at the actual data
+            query_string++;
+
+            printf("Detected Query Params: %s\n", query_string);
+
+            // Simple Parser: Look for 'name='
+            char *name_param = strstr(query_string, "name=");
+            if (name_param) {
+                // Move pointer past "name=" (5 chars)
+                char *name_value = name_param + 5;
+                printf("User's Name is: %s\n", name_value);
+            }
+        }
+
         char file_path[256] = {0};
         if (strcmp(uri, "/") == 0) {
             strcpy(file_path, "index.html");
