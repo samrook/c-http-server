@@ -5,7 +5,9 @@ CC = clang
 # -Wall -Wextra: Show all warnings (highly recommended for learners)
 # -g: Include debugging symbols for GDB/CLion
 # -march=native: Performance optimization for your CachyOS CPU
-CFLAGS = -Wall -Wextra -g -march=native
+# -fsanitize=address: The memory error detector
+# -fno-omit-frame-pointer: Makes the error reports much more readable
+CFLAGS = -Wall -Wextra -g -march=native -fsanitize=address -fno-omit-frame-pointer
 
 # The name of your final program
 TARGET = server
