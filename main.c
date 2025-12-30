@@ -58,6 +58,31 @@ int main() {
         read(new_socket, buffer, 30000);
         printf("--- Incoming Request ---\n%s\n------------------------\n", buffer);
 
+        // Make a copy because strtok modifies the string
+        char request_copy[30000];
+        strcpy(request_copy, buffer);
+
+        // 1. Get the Method (e.g., "GET")
+        char *method = strtok(request_copy, " ");
+
+        // 2. Get the URI (e.g., "/index.html")
+        char *uri = strtok(NULL, " "); // NULL here tells strtok to continue where it left off
+
+        // 3. Get the Version (e.g., "HTTP/1.1")
+        char *version = strtok(NULL, "\r\n");
+
+        if (method && uri) {
+            printf("Method: %s\n", method);
+            printf("URI: %s\n", uri);
+
+            // Logic: Routing!
+            if (strcmp(uri, "/") == 0) {
+                printf("User wants the homepage.\n");
+            } else if (strcmp(uri, "/about") == 0) {
+                printf("User wants the about page.\n");
+            }
+        }
+
         // Send the response
         write(new_socket, hello, strlen(hello));
         printf("------------------Hello message sent-------------------\n");
