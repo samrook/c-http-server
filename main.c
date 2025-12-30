@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +12,7 @@
 
 char *read_file(const char *filename, long *file_size);
 void handle_sigint(int sig);
+void *handle_client(void *arg);
 
 volatile sig_atomic_t keep_running = 1;
 
@@ -52,107 +54,91 @@ int main() {
         exit(EXIT_FAILURE);
     }
 
-    printf("Server listening on port %d...\n", PORT);
+    printf("Multi-threaded Server listening on port %d...\n", PORT);
 
     while (keep_running) {
-        printf("\n+++++++ Waiting for new connection ++++++++\n");
+        int new_socket = accept(server_fd, (struct sockaddr *) &address, (socklen_t *) &addrlen);
 
-        const int new_socket = accept(server_fd, (struct sockaddr *) &address, (socklen_t *) &addrlen);
-
-        // This blocks until a browser connects
         if (new_socket < 0) {
-            if (errno == EINTR) {
-                // This is where we go if Ctrl+C was pressed!
-                printf("\nShutting down server gracefully...\n");
-                break;
-            }
+            if (errno == EINTR) break; // Exit loop if Ctrl+C pressed
             perror("accept failed");
             continue;
         }
 
-        // Read the request (optional for now, but good to see it)
-        char buffer[30000] = {0};
-        read(new_socket, buffer, 30000);
+        // 3. Thread Spawning Logic
+        // We malloc the socket descriptor so each thread gets its own copy
+        int *pclient = malloc(sizeof(int));
+        *pclient = new_socket;
 
-        // Make a copy because strtok modifies the string
-        char request_copy[30000];
-        strcpy(request_copy, buffer);
+        pthread_t thread_id;
+        if (pthread_create(&thread_id, NULL, handle_client, pclient) != 0) {
+            perror("Could not create thread");
+            free(pclient);
+            close(new_socket);
+        } else {
+            // Detach so the thread cleans itself up automatically when finished
+            pthread_detach(thread_id);
+        }
+    }
 
-        // 1. Get the Method (e.g., "GET")
-        char *method = strtok(request_copy, " ");
+    printf("\nShutting down server...\n");
+    close(server_fd);
+    return 0;
+}
 
-        // 2. Get the URI (e.g., "/index.html")
-        char *uri = strtok(NULL, " "); // NULL here tells strtok to continue where it left off
+void *handle_client(void *arg) {
+    int new_socket = *((int *)arg);
+    free(arg); // Clean up the malloc'd int from main
 
-        // 3. Get the Version (e.g., "HTTP/1.1")
-        char *version = strtok(NULL, "\r\n");
+    char buffer[30000] = {0};
+    read(new_socket, buffer, 30000);
 
-        if (method && uri) {
-            printf("Method: %s\n", method);
-            printf("URI: %s\n", uri);
-            printf("Version: %s\n", version);
+    char request_copy[30000];
+    strcpy(request_copy, buffer);
 
-            char file_path[256] = {0};
+    char *method = strtok(request_copy, " ");
+    char *uri = strtok(NULL, " ");
 
-            // 1. Simple Routing: Map URI to a filename
-            if (strcmp(uri, "/") == 0) {
-                strcpy(file_path, "index.html");
-            } else {
-                // Skip the leading '/' from the URI to get the filename
-                // e.g., "/about.html" becomes "about.html"
-                strncpy(file_path, uri + 1, sizeof(file_path) - 1);
-            }
+    if (method && uri) {
+        char file_path[256] = {0};
+        if (strcmp(uri, "/") == 0) {
+            strcpy(file_path, "index.html");
+        } else {
+            strncpy(file_path, uri + 1, sizeof(file_path) - 1);
+        }
 
-            // 2. Attempt to read the requested file
-            char header_buffer[1024];
-            long file_size;
-            char *file_contents = NULL;
+        char header_buffer[1024];
+        long file_size;
+        char *file_contents = NULL;
 
-            // Security check
-            if (file_path[0] != '/' && file_path[0] != '\\' && strstr(file_path, "..") == NULL) {
-                file_contents = read_file(file_path, &file_size);
-            }
+        // Security check
+        if (file_path[0] != '/' && file_path[0] != '\\' && strstr(file_path, "..") == NULL) {
+            file_contents = read_file(file_path, &file_size);
+        }
 
+        if (file_contents == NULL) {
+            file_contents = read_file("404.html", &file_size);
             if (file_contents == NULL) {
-                // Attempt to load 404.html
-                file_contents = read_file("404.html", &file_size);
-
-                // If even 404.html is missing, send a hardcoded fallback
-                if (file_contents == NULL) {
-                    printf("404: %s not found, and neither was the error page. Sending hardcoded error message.\n", file_path);
-
-                    char *fallback = "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nNot Found";
-                    write(new_socket, fallback, strlen(fallback));
-                } else {
-                    printf("404: %s not found. Sending error page.\n", file_path);
-
-                    snprintf(header_buffer, sizeof(header_buffer),
-                             "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: %ld\r\n\r\n", file_size);
-                    write(new_socket, header_buffer, strlen(header_buffer));
-                    write(new_socket, file_contents, file_size);
-                    free(file_contents);
-                }
+                char *fallback = "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nNot Found";
+                write(new_socket, fallback, strlen(fallback));
             } else {
-                // 200 OK Logic...
                 snprintf(header_buffer, sizeof(header_buffer),
-                        "HTTP/1.1 200 OK\r\n"
-                        "Content-Type: text/html\r\n"
-                        "Content-Length: %ld\r\n"
-                        "\r\n", file_size);
-
+                         "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: %ld\r\n\r\n", file_size);
                 write(new_socket, header_buffer, strlen(header_buffer));
                 write(new_socket, file_contents, file_size);
                 free(file_contents);
             }
+        } else {
+            snprintf(header_buffer, sizeof(header_buffer),
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %ld\r\n\r\n", file_size);
+            write(new_socket, header_buffer, strlen(header_buffer));
+            write(new_socket, file_contents, file_size);
+            free(file_contents);
         }
-
-        // CRITICAL: Close the connection so the browser knows the request is finished
-        close(new_socket);
     }
 
-    // Technically unreachable now, but good practice
-    close(server_fd);
-    return 0;
+    close(new_socket);
+    return NULL;
 }
 
 char *read_file(const char *filename, long *file_size) {

@@ -16,7 +16,7 @@ TARGET = server
 all: $(TARGET)
 
 $(TARGET): main.c
-	$(CC) $(CFLAGS) main.c -o $(TARGET)
+	$(CC) $(CFLAGS) main.c -o $(TARGET) -lpthread
 
 # Rule to delete the binary and start fresh
 clean:
