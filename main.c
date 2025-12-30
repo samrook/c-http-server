@@ -13,6 +13,7 @@
 char *read_file(const char *filename, long *file_size);
 void handle_sigint(int sig);
 void *handle_client(void *arg);
+const char *get_mime_type(const char *path);
 
 volatile sig_atomic_t keep_running = 1;
 
@@ -122,15 +123,29 @@ void *handle_client(void *arg) {
                 char *fallback = "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nNot Found";
                 write(new_socket, fallback, strlen(fallback));
             } else {
+                // Inside handle_client, where you build the headers
+                const char *content_type = get_mime_type(file_path);
+
                 snprintf(header_buffer, sizeof(header_buffer),
-                         "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: %ld\r\n\r\n", file_size);
+                         "HTTP/1.1 404 Not Found\r\n"
+                         "Content-Type: %s\r\n"
+                         "Content-Length: %ld\r\n"
+                         "\r\n",
+                         content_type, file_size);
                 write(new_socket, header_buffer, strlen(header_buffer));
                 write(new_socket, file_contents, file_size);
                 free(file_contents);
             }
         } else {
+            // Inside handle_client, where you build the headers
+            const char *content_type = get_mime_type(file_path);
+
             snprintf(header_buffer, sizeof(header_buffer),
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %ld\r\n\r\n", file_size);
+                     "HTTP/1.1 200 OK\r\n"
+                     "Content-Type: %s\r\n"
+                     "Content-Length: %ld\r\n"
+                     "\r\n",
+                     content_type, file_size);
             write(new_socket, header_buffer, strlen(header_buffer));
             write(new_socket, file_contents, file_size);
             free(file_contents);
@@ -184,6 +199,22 @@ char *read_file(const char *filename, long *file_size) {
 
     printf("File read successfully into memory address: %p\n", (void*)buffer);
     return buffer;
+}
+
+const char *get_mime_type(const char *path) {
+    const char *ext = strrchr(path, '.');
+
+    if (!ext) return "application/octet-stream"; // Default for unknown files
+
+    if (strcasecmp(ext, ".html") == 0 || strcasecmp(ext, ".htm") == 0) return "text/html";
+    if (strcasecmp(ext, ".css") == 0) return "text/css";
+    if (strcasecmp(ext, ".js") == 0) return "application/javascript";
+    if (strcasecmp(ext, ".png") == 0) return "image/png";
+    if (strcasecmp(ext, ".jpg") == 0 || strcasecmp(ext, ".jpeg") == 0) return "image/jpeg";
+    if (strcasecmp(ext, ".gif") == 0) return "image/gif";
+    if (strcasecmp(ext, ".ico") == 0) return "image/x-icon";
+
+    return "text/plain";
 }
 
 void handle_sigint(int sig) {
