@@ -76,49 +76,59 @@ int main() {
             printf("URI: %s\n", uri);
             printf("Version: %s\n", version);
 
-            // Logic: Routing!
+            char file_path[256] = {0};
+
+            // 1. Simple Routing: Map URI to a filename
             if (strcmp(uri, "/") == 0) {
-                printf("User wants the homepage.\n");
-            } else if (strcmp(uri, "/about") == 0) {
-                printf("User wants the about page.\n");
+                strcpy(file_path, "index.html");
+            } else {
+                // Skip the leading '/' from the URI to get the filename
+                // e.g., "/about.html" becomes "about.html"
+                strncpy(file_path, uri + 1, sizeof(file_path) - 1);
+            }
+
+            // 2. Attempt to read the requested file
+            char header_buffer[1024];
+            long file_size;
+            char *file_contents = NULL;
+
+            // Security check
+            if (file_path[0] != '/' && file_path[0] != '\\' && strstr(file_path, "..") == NULL) {
+                file_contents = read_file(file_path, &file_size);
+            }
+
+            if (file_contents == NULL) {
+                // Attempt to load 404.html
+                file_contents = read_file("404.html", &file_size);
+
+                // If even 404.html is missing, send a hardcoded fallback
+                if (file_contents == NULL) {
+                    printf("404: %s not found, and neither was the error page. Sending hardcoded error message.\n", file_path);
+
+                    char *fallback = "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nNot Found";
+                    write(new_socket, fallback, strlen(fallback));
+                } else {
+                    printf("404: %s not found. Sending error page.\n", file_path);
+
+                    snprintf(header_buffer, sizeof(header_buffer),
+                             "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: %ld\r\n\r\n", file_size);
+                    write(new_socket, header_buffer, strlen(header_buffer));
+                    write(new_socket, file_contents, file_size);
+                    free(file_contents);
+                }
+            } else {
+                // 200 OK Logic...
+                snprintf(header_buffer, sizeof(header_buffer),
+                        "HTTP/1.1 200 OK\r\n"
+                        "Content-Type: text/html\r\n"
+                        "Content-Length: %ld\r\n"
+                        "\r\n", file_size);
+
+                write(new_socket, header_buffer, strlen(header_buffer));
+                write(new_socket, file_contents, file_size);
+                free(file_contents);
             }
         }
-
-        printf("--- Incoming Request ---\n%s\n------------------------\n", buffer);
-
-        // PHASE 3: Read and serve index.html
-        long file_size;
-        char *file_contents = read_file("index.html", &file_size);
-
-        if (file_contents == NULL) {
-            // TODO: Send a proper 404 Not Found response.
-            // For now, just close connection.
-            printf("Failed to read file.\n");
-            close(new_socket);
-            continue;
-        }
-
-        // Construct the HTTP response headers dynamically
-        // We use snprintf to safely format the string with the file size.
-        char header_buffer[1024];
-        snprintf(header_buffer, sizeof(header_buffer),
-                 "HTTP/1.1 200 OK\r\n"
-                 "Content-Type: text/html\r\n"
-                 "Content-Length: %ld\r\n"
-                 "\r\n", file_size);
-
-        // Send headers first
-        write(new_socket, header_buffer, strlen(header_buffer));
-
-        // Send file body binary data
-        write(new_socket, file_contents, file_size);
-
-        printf("Served index.html to client.\n");
-
-        // CRITICAL: Free the memory we allocated in read_file()!
-        // If you forget this line, your server will leak memory on every request.
-        free(file_contents);
-        printf("Memory freed.\n");
 
         // CRITICAL: Close the connection so the browser knows the request is finished
         close(new_socket);
