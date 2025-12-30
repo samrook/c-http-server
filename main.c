@@ -7,6 +7,8 @@
 
 #define PORT 8081
 
+char *read_file(const char *filename, long *file_size);
+
 int main() {
     int server_fd;
     struct sockaddr_in address;
@@ -42,7 +44,6 @@ int main() {
     printf("Server listening on port %d...\n", PORT);
 
     while (1) {
-        const char *hello = "HTTP/1.1 200 OK\nContent-Type: text/plain\nContent-Length: 12\n\nHello World!";
         printf("\n+++++++ Waiting for new connection ++++++++\n");
 
         const int new_socket = accept(server_fd, (struct sockaddr *) &address, (socklen_t *) &addrlen);
@@ -56,7 +57,6 @@ int main() {
         // Read the request (optional for now, but good to see it)
         char buffer[30000] = {0};
         read(new_socket, buffer, 30000);
-        printf("--- Incoming Request ---\n%s\n------------------------\n", buffer);
 
         // Make a copy because strtok modifies the string
         char request_copy[30000];
@@ -74,6 +74,7 @@ int main() {
         if (method && uri) {
             printf("Method: %s\n", method);
             printf("URI: %s\n", uri);
+            printf("Version: %s\n", version);
 
             // Logic: Routing!
             if (strcmp(uri, "/") == 0) {
@@ -83,9 +84,41 @@ int main() {
             }
         }
 
-        // Send the response
-        write(new_socket, hello, strlen(hello));
-        printf("------------------Hello message sent-------------------\n");
+        printf("--- Incoming Request ---\n%s\n------------------------\n", buffer);
+
+        // PHASE 3: Read and serve index.html
+        long file_size;
+        char *file_contents = read_file("index.html", &file_size);
+
+        if (file_contents == NULL) {
+            // TODO: Send a proper 404 Not Found response.
+            // For now, just close connection.
+            printf("Failed to read file.\n");
+            close(new_socket);
+            continue;
+        }
+
+        // Construct the HTTP response headers dynamically
+        // We use snprintf to safely format the string with the file size.
+        char header_buffer[1024];
+        snprintf(header_buffer, sizeof(header_buffer),
+                 "HTTP/1.1 200 OK\r\n"
+                 "Content-Type: text/html\r\n"
+                 "Content-Length: %ld\r\n"
+                 "\r\n", file_size);
+
+        // Send headers first
+        write(new_socket, header_buffer, strlen(header_buffer));
+
+        // Send file body binary data
+        write(new_socket, file_contents, file_size);
+
+        printf("Served index.html to client.\n");
+
+        // CRITICAL: Free the memory we allocated in read_file()!
+        // If you forget this line, your server will leak memory on every request.
+        free(file_contents);
+        printf("Memory freed.\n");
 
         // CRITICAL: Close the connection so the browser knows the request is finished
         close(new_socket);
@@ -94,4 +127,49 @@ int main() {
     // Technically unreachable now, but good practice
     close(server_fd);
     return 0;
+}
+
+char *read_file(const char *filename, long *file_size) {
+    printf("Attempting to read file: %s\n", filename);
+
+    // 1. Open file in "read binary" mode ("rb")
+    FILE *fp = fopen(filename, "rb");
+    if (fp == NULL) {
+        perror("Error opening file");
+        return NULL;
+    }
+
+    // 2. Find the file size
+    fseek(fp, 0, SEEK_END); // Jump to the end of the file
+    *file_size = ftell(fp); // Get current position (which is the size in bytes)
+    rewind(fp);             // Jump back to the beginning
+
+    printf("File found. Size: %ld bytes\n", *file_size);
+
+    // 3. Allocate memory on the heap
+    // We add +1 for a null-terminator, just to be safe, though it's not strictly needed for binary data.
+    char *buffer = (char *)malloc(*file_size + 1);
+    if (buffer == NULL) {
+        perror("Memory allocation failed");
+        fclose(fp); // Close the file handle before returning!
+        return NULL;
+    }
+
+    // 4. Read file contents into the buffer
+    // fread returns the number of items read. We check if it matches file_size.
+    if (fread(buffer, 1, *file_size, fp) != (size_t)*file_size) {
+        perror("Error reading file contents");
+        free(buffer); // Free memory before returning!
+        fclose(fp);   // Close file handle!
+        return NULL;
+    }
+
+    // Null-terminate the buffer, just in case it's treated as a string later.
+    buffer[*file_size] = '\0';
+
+    // 5. Close file handle
+    fclose(fp);
+
+    printf("File read successfully into memory address: %p\n", (void*)buffer);
+    return buffer;
 }
