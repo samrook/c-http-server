@@ -1,3 +1,5 @@
+#include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,8 +10,17 @@
 #define PORT 8081
 
 char *read_file(const char *filename, long *file_size);
+void handle_sigint(int sig);
+
+volatile sig_atomic_t keep_running = 1;
 
 int main() {
+    struct sigaction sa;
+    sa.sa_handler = handle_sigint;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0; // CRITICAL: Do NOT use SA_RESTART
+    sigaction(SIGINT, &sa, NULL);
+
     int server_fd;
     struct sockaddr_in address;
     int addrlen = sizeof(address);
@@ -43,15 +54,20 @@ int main() {
 
     printf("Server listening on port %d...\n", PORT);
 
-    while (1) {
+    while (keep_running) {
         printf("\n+++++++ Waiting for new connection ++++++++\n");
 
         const int new_socket = accept(server_fd, (struct sockaddr *) &address, (socklen_t *) &addrlen);
 
         // This blocks until a browser connects
         if (new_socket < 0) {
+            if (errno == EINTR) {
+                // This is where we go if Ctrl+C was pressed!
+                printf("\nShutting down server gracefully...\n");
+                break;
+            }
             perror("accept failed");
-            continue; // Don't kill the server, just try to accept the next one
+            continue;
         }
 
         // Read the request (optional for now, but good to see it)
@@ -182,4 +198,8 @@ char *read_file(const char *filename, long *file_size) {
 
     printf("File read successfully into memory address: %p\n", (void*)buffer);
     return buffer;
+}
+
+void handle_sigint(int sig) {
+    keep_running = 0;
 }
